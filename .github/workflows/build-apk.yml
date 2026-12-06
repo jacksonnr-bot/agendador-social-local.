@@ -19,6 +19,9 @@ jobs:
           unzip -o agendador-social-local-github.zip -d projeto
           cp -f activity_add_post.xml projeto/app/src/main/res/layout/activity_add_post.xml
           cp -f AddPostActivity.kt projeto/app/src/main/java/com/fabricadasextensoes/socialscheduler/AddPostActivity.kt
+          cp -f AndroidManifest.xml projeto/app/src/main/AndroidManifest.xml
+          cp -f build.gradle.kts projeto/app/build.gradle.kts
+
       - name: Corrigir quebras de linha em strings Kotlin
         run: |
           python3 - << 'EOF'
@@ -123,4 +126,23 @@ jobs:
         with:
           name: Agendador-Social-Local-APK
           path: projeto/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Decodificar chave de assinatura (Keystore)
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > ${{ github.workspace }}/release-key.jks
+
+      - name: Compilar AAB assinado para Play Store
+        working-directory: projeto
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/release-key.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle bundleRelease --stacktrace
+
+      - name: Enviar AAB pronto para Play Store
+        uses: actions/upload-artifact@v4
+        with:
+          name: Agendador-Social-Local-PlayStore-AAB
+          path: projeto/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
