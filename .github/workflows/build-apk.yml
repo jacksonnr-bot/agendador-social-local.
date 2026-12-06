@@ -13,11 +13,12 @@ jobs:
       - name: Baixar codigo do repositorio
         uses: actions/checkout@v4
 
-      - name: Descompactar projeto do ZIP
+      - name: Descompactar projeto do ZIP e aplicar atualizacoes
         run: |
           mkdir -p projeto
           unzip -o agendador-social-local-github.zip -d projeto
-
+          cp -f activity_add_post.xml projeto/app/src/main/res/layout/activity_add_post.xml
+          cp -f AddPostActivity.kt projeto/app/src/main/java/com/fabricadasextensoes/socialscheduler/AddPostActivity.kt
       - name: Corrigir quebras de linha em strings Kotlin
         run: |
           python3 - << 'EOF'
