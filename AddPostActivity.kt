@@ -209,4 +209,39 @@ class AddPostActivity : AppCompatActivity() {
             return
         }
 
-        val caption
+        val caption = binding.etCaption.text.toString().trim()
+        if (caption.isEmpty() && selectedMediaUri.isEmpty()) {
+            Toast.makeText(this, "Adicione uma legenda ou selecione uma midia.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (!billingManager.isPro()) {
+            val activePostsCount = countActivePosts()
+            if (activePostsCount + selectedPlatforms.size > BillingManager.FREE_POST_LIMIT) {
+                showSubscriptionDialog(activePostsCount)
+                return
+            }
+        }
+
+        for (platform in selectedPlatforms) {
+            val post = PostItem(
+                platform = platform,
+                mediaUri = selectedMediaUri,
+                mediaMime = selectedMediaMime,
+                caption = caption,
+                scheduledTime = calendar.timeInMillis,
+                isPosted = false
+            )
+
+            val newId = db.insertPost(post)
+            AlarmScheduler.schedule(this, newId, post.scheduledTime)
+        }
+
+        Toast.makeText(
+            this,
+            "Post agendado para: ${selectedPlatforms.joinToString(", ")}!",
+            Toast.LENGTH_SHORT
+        ).show()
+        finish()
+    }
+}
