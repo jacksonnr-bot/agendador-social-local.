@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.fabricadasextensoes.socialscheduler.databinding.ActivityAddPostBinding
 import java.text.SimpleDateFormat
@@ -17,6 +18,8 @@ class AddPostActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAddPostBinding
     private lateinit var db: DatabaseHelper
+    private lateinit var billingManager: BillingManager
+    private var wasPro: Boolean = false
 
     private var selectedMediaUri: String = ""
     private var selectedMediaMime: String = "*/*"
@@ -47,6 +50,21 @@ class AddPostActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         db = DatabaseHelper(this)
+        billingManager = BillingManager(this) { isPro ->
+            runOnUiThread {
+                if (isPro && !wasPro) {
+                    Toast.makeText(
+                        this,
+                        "Assinatura ativa! Agendamentos ilimitados liberados.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                wasPro = isPro
+            }
+        }
+        wasPro = billingManager.isPro()
+        billingManager.startConnection()
+
         updateDateLabel()
 
         binding.btnPickMedia.setOnClickListener {
@@ -94,8 +112,90 @@ class AddPostActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        billingManager.checkActiveSubscription()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        billingManager.endConnection()
+    }
+
     private fun updateDateLabel() {
         binding.tvSelectedDateTime.text = "Agendado para: ${dateFormat.format(calendar.time)}"
+    }
+
+    private fun countActivePosts(): Int {
+        return try {
+            val sqlDb = db.readableDatabase
+            val tableName = sqlDb.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('android_metadata', 'sqlite_sequence') LIMIT 1",
+                null
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: return 0
+
+            var postedColumn: String? = null
+            sqlDb.rawQuery("PRAGMA table_info(\"$tableName\")", null).use { cursor ->
+                val nameIdx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIdx >= 0) {
+                        val colName = cursor.getString(nameIdx)
+                        if (colName.lowercase(Locale.ROOT).contains("posted")) {
+                            postedColumn = colName
+                            break
+                        }
+                    }
+                }
+            }
+
+            val query = if (postedColumn != null) {
+                "SELECT COUNT(*) FROM \"$tableName\" WHERE \"$postedColumn\" = 0"
+            } else {
+                "SELECT COUNT(*) FROM \"$tableName\""
+            }
+
+            sqlDb.rawQuery(query, null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private fun showSubscriptionDialog(activeCount: Int) {
+        val hasTrial = billingManager.hasFreeTrial()
+        val price = billingManager.getMonthlyPriceText()
+
+        val offerMessage = when {
+            hasTrial && price != null ->
+                "Comece seu teste gratis do Plano Mensal (depois $price/mes) para agendar posts ilimitados, ou apague/conclua um agendamento antigo."
+            hasTrial ->
+                "Comece seu teste gratis do Plano Mensal para agendar posts ilimitados, ou apague/conclua um agendamento antigo."
+            price != null ->
+                "Assine o Plano Mensal ($price/mes) para agendar posts ilimitados, ou apague/conclua um agendamento antigo."
+            else ->
+                "Assine o Plano Mensal para agendar posts ilimitados, ou apague/conclua um agendamento antigo."
+        }
+
+        val message = "Voce atingiu o limite de ${BillingManager.FREE_POST_LIMIT} agendamentos ativos do plano gratuito (ativos agora: $activeCount).\n\n$offerMessage"
+
+        AlertDialog.Builder(this)
+            .setTitle("Limite gratuito atingido")
+            .setMessage(message)
+            .setPositiveButton(if (hasTrial) "Testar gratis" else "Assinar mensal") { _, _ ->
+                val launched = billingManager.launchSubscription(this)
+                if (!launched) {
+                    Toast.makeText(
+                        this,
+                        "Plano indisponivel no momento. Verifique sua conexao e tente novamente.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .setNegativeButton("Agora nao", null)
+            .show()
     }
 
     private fun saveAndSchedule() {
@@ -109,31 +209,4 @@ class AddPostActivity : AppCompatActivity() {
             return
         }
 
-        val caption = binding.etCaption.text.toString().trim()
-        if (caption.isEmpty() && selectedMediaUri.isEmpty()) {
-            Toast.makeText(this, "Adicione uma legenda ou selecione uma midia.", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        for (platform in selectedPlatforms) {
-            val post = PostItem(
-                platform = platform,
-                mediaUri = selectedMediaUri,
-                mediaMime = selectedMediaMime,
-                caption = caption,
-                scheduledTime = calendar.timeInMillis,
-                isPosted = false
-            )
-
-            val newId = db.insertPost(post)
-            AlarmScheduler.schedule(this, newId, post.scheduledTime)
-        }
-
-        Toast.makeText(
-            this,
-            "Post agendado para: ${selectedPlatforms.joinToString(", ")}!",
-            Toast.LENGTH_SHORT
-        ).show()
-        finish()
-    }
-}
+        val caption
