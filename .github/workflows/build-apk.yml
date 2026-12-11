@@ -19,6 +19,7 @@ jobs:
           unzip -o agendador-social-local-github.zip -d projeto
           cp -f activity_add_post.xml projeto/app/src/main/res/layout/activity_add_post.xml
           cp -f AddPostActivity.kt projeto/app/src/main/java/com/fabricadasextensoes/socialscheduler/AddPostActivity.kt
+          cp -f BillingManager.kt projeto/app/src/main/java/com/fabricadasextensoes/socialscheduler/BillingManager.kt
           cp -f AndroidManifest.xml projeto/app/src/main/AndroidManifest.xml
           cp -f build.gradle.kts projeto/app/build.gradle.kts
 
